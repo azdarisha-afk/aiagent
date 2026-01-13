@@ -1,0 +1,88 @@
+from prompts import system_prompt
+import os
+import argparse
+import time
+
+from dotenv import load_dotenv
+from google import genai
+from google.genai import types, errors
+
+
+def _retry_delay_seconds(msg: str) -> int:
+    for token in msg.replace("\n", " ").split():
+        if token.endswith("s.") or token.endswith("s"):
+            try:
+                return max(1, int(float(token.strip("s."))))
+            except Exception:
+                pass
+    return 2
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Chatbot")
+    parser.add_argument("user_prompt", type=str, help="User prompt")
+    parser.add_argument("--verbose", action="store_true", help="Enable verbose output")
+    args = parser.parse_args()
+
+    load_dotenv()
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if api_key is None:
+        raise RuntimeError(
+            "GEMINI_API_KEY not found. Create a .env file in the project root with:\n"
+            "GEMINI_API_KEY='your_api_key_here'"
+        )
+
+    messages = [
+        types.Content(
+            role="user",
+            parts=[
+                types.Part(text=args.user_prompt),
+            ],
+        )
+    ]
+
+    client = genai.Client(api_key=api_key)
+
+    try:
+        response = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=messages,
+        )
+    except errors.ClientError as e:
+        if getattr(e, "status_code", None) == 429 or "RESOURCE_EXHAUSTED" in str(e):
+            time.sleep(_retry_delresponse = client.models.generate_content(
+    model=model_name,
+    contents=messages,
+    config=types.GenerateContentConfig(
+        system_instruction=system_prompt,
+        temperature=0,
+    ),
+)ay_seconds(str(e)))
+            try:
+                response = client.models.generate_content(
+                    model="gemini-2.5-flash",
+                    contents=messages,
+                )
+            except errors.ClientError:
+                if args.verbose:
+                    print(f"User prompt: {args.user_prompt}")
+                    print("Prompt tokens: 0")
+                    print("Response tokens: 0")
+                print("Rate limited / quota exceeded. Try again later or enable billing.")
+                return
+        else:
+            raise
+
+    if response.usage_metadata is None:
+        raise RuntimeError("Missing usage metadata (token counts). The Gemini API request may have failed.")
+
+    if args.verbose:
+        print(f"User prompt: {args.user_prompt}")
+        print(f"Prompt tokens: {response.usage_metadata.prompt_token_count}")
+        print(f"Response tokens: {response.usage_metadata.candidates_token_count}")
+
+    print(response.text)
+
+
+if __name__ == "__main__":
+    main()
